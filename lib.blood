@@ -1,0 +1,425 @@
+namespace blood_validation
+
+// Practical, hand-written scanners. No regex engine, no locale tables.
+
+@derive(Copy, Eq, Show)
+pub enum CardType {
+    Visa
+    Mastercard
+    Amex
+    Discover
+    Unknown
+}
+
+@derive(Copy, Eq, Show)
+pub struct UsernameRules {
+    min_len: u64 = 3
+    max_len: u64 = 32
+    allow_dot: bool = true
+    allow_underscore: bool = true
+    allow_hyphen: bool = true
+    require_letter_start: bool = true
+}
+
+pub fn UsernameRules.new() -> UsernameRules {
+    UsernameRules {
+        min_len: 3
+        max_len: 32
+        allow_dot: true
+        allow_underscore: true
+        allow_hyphen: true
+        require_letter_start: true
+    }
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_upper(b: u8) -> bool {
+    b >= 65u8 && b <= 90u8
+}
+
+priv fn is_lower(b: u8) -> bool {
+    b >= 97u8 && b <= 122u8
+}
+
+priv fn is_alpha(b: u8) -> bool {
+    is_upper(b) || is_lower(b)
+}
+
+priv fn is_alnum(b: u8) -> bool {
+    is_alpha(b) || is_digit(b)
+}
+
+priv fn to_lower(b: u8) -> u8 {
+    if is_upper(b) { b + 32u8 } else { b }
+}
+
+// ---------------------------------------------------------------- email
+
+// Practical email check: one '@', 1..64 byte local part, 1..253 byte domain,
+// at least two labels, 2+ letter TLD. Quoted local parts are rejected.
+pub fn is_valid_email(s: str) -> bool {
+    let n = s.len()
+    if n == 0 || n > 254 { return false }
+    let at: u64 = 0
+    let at_count: u64 = 0
+    for i in 0..n {
+        if s.byte(i) == 64u8 {
+            at = i
+            at_count += 1
+        }
+    }
+    if at_count != 1 { return false }
+    if at == 0 || at + 1 >= n { return false }
+    if at > 64 { return false }
+
+    // local part
+    let prev_dot: bool = false
+    for i in 0..at {
+        let b = s.byte(i)
+        if b == 46u8 {
+            if i == 0 || prev_dot { return false }
+            prev_dot = true
+        } else if is_alnum(b) || b == 95u8 || b == 37u8 || b == 43u8 || b == 45u8 {
+            prev_dot = false
+        } else {
+            return false
+        }
+    }
+    if prev_dot { return false }
+
+    // domain part
+    let dlen = n - at - 1
+    if dlen > 253 { return false }
+    let label_len: u64 = 0
+    let labels: u64 = 0
+    let tld_start: u64 = at + 1
+    let prev: u8 = 0u8
+    for i in at + 1..n {
+        let b = s.byte(i)
+        if b == 46u8 {
+            if label_len == 0 || label_len > 63 { return false }
+            if !is_alnum(prev) { return false }
+            labels += 1
+            label_len = 0
+            tld_start = i + 1
+        } else if is_alnum(b) || b == 45u8 {
+            if label_len == 0 && !is_alnum(b) { return false }
+            label_len += 1
+            if label_len > 63 { return false }
+        } else {
+            return false
+        }
+        prev = b
+    }
+    if label_len == 0 || label_len > 63 || !is_alnum(prev) { return false }
+    if labels < 1 { return false }
+    let tld_len = n - tld_start
+    if tld_len < 2 { return false }
+    for i in tld_start..n {
+        if !is_alpha(s.byte(i)) { return false }
+    }
+    true
+}
+
+// ---------------------------------------------------------------- url
+
+// Allowlisted scheme (http/https/ftp), host or [ipv6], optional port 1..65535,
+// optional path/query/fragment. Printable ASCII only, no spaces.
+pub fn validate_url(s: str) -> bool {
+    let n = s.len()
+    if n == 0 || n > 2048 { return false }
+    for i in 0..n {
+        let b = s.byte(i)
+        if b < 33u8 || b > 126u8 { return false }
+    }
+    let sep: u64 = 0
+    let found: bool = false
+    for i in 0..n {
+        if !found && i + 3 <= n && s.byte(i) == 58u8 && s.byte(i + 1) == 47u8 && s.byte(i + 2) == 47u8 {
+            sep = i
+            found = true
+        }
+    }
+    if !found || sep == 0 { return false }
+
+    let scheme_ok: bool = false
+    let slen = sep
+    if slen == 4 {
+        if to_lower(s.byte(0)) == 104u8 && to_lower(s.byte(1)) == 116u8 && to_lower(s.byte(2)) == 116u8 && to_lower(s.byte(3)) == 112u8 { scheme_ok = true }
+    }
+    if slen == 5 {
+        if to_lower(s.byte(0)) == 104u8 && to_lower(s.byte(1)) == 116u8 && to_lower(s.byte(2)) == 116u8 && to_lower(s.byte(3)) == 112u8 && to_lower(s.byte(4)) == 115u8 { scheme_ok = true }
+    }
+    if slen == 3 {
+        if to_lower(s.byte(0)) == 102u8 && to_lower(s.byte(1)) == 116u8 && to_lower(s.byte(2)) == 112u8 { scheme_ok = true }
+    }
+    if !scheme_ok { return false }
+
+    let host_start = sep + 3
+    if host_start >= n { return false }
+    let host_end = n
+    for i in host_start..n {
+        let b = s.byte(i)
+        if b == 47u8 || b == 63u8 || b == 35u8 {
+            host_end = i
+            break
+        }
+    }
+    if host_end <= host_start { return false }
+
+    let port: u64 = 0
+    let has_port: bool = false
+    if s.byte(host_start) == 91u8 {
+        // bracketed IPv6 literal
+        let close: u64 = 0
+        let closed: bool = false
+        for i in host_start + 1..host_end {
+            if !closed && s.byte(i) == 93u8 {
+                close = i
+                closed = true
+            }
+        }
+        if !closed || close <= host_start + 1 { return false }
+        let inner_len = close - host_start - 1
+        if inner_len < 2 { return false }
+        for i in host_start + 1..close {
+            let b = s.byte(i)
+            let hex = is_digit(b) || (to_lower(b) >= 97u8 && to_lower(b) <= 102u8)
+            if !hex && b != 58u8 && b != 46u8 { return false }
+        }
+        if close + 1 < host_end {
+            if s.byte(close + 1) != 58u8 { return false }
+            if close + 2 >= host_end { return false }
+            has_port = true
+            for i in close + 2..host_end {
+                if !is_digit(s.byte(i)) { return false }
+                port = port * 10u64 + (s.byte(i) - 48u8).to_u64()
+            }
+            if host_end - (close + 2) > 5 { return false }
+        }
+    } else {
+        let colons: u64 = 0
+        let colon_at: u64 = 0
+        for i in host_start..host_end {
+            if s.byte(i) == 58u8 {
+                colons += 1
+                colon_at = i
+            }
+        }
+        if colons > 1 { return false }
+        let real_end = host_end
+        if colons == 1 {
+            if colon_at == host_start || colon_at + 1 >= host_end { return false }
+            real_end = colon_at
+            has_port = true
+            for i in colon_at + 1..host_end {
+                if !is_digit(s.byte(i)) { return false }
+                port = port * 10u64 + (s.byte(i) - 48u8).to_u64()
+            }
+            if host_end - (colon_at + 1) > 5 { return false }
+        }
+        let rlen = real_end - host_start
+        if rlen == 0 || rlen > 253 { return false }
+        let label_len: u64 = 0
+        let prev: u8 = 0u8
+        for i in host_start..real_end {
+            let b = s.byte(i)
+            if b == 46u8 {
+                if label_len == 0 || label_len > 63 || !is_alnum(prev) { return false }
+                label_len = 0
+            } else if is_alnum(b) || b == 45u8 {
+                if label_len == 0 && !is_alnum(b) { return false }
+                label_len += 1
+                if label_len > 63 { return false }
+            } else {
+                return false
+            }
+            prev = b
+        }
+        if label_len == 0 || label_len > 63 || !is_alnum(prev) { return false }
+    }
+    if has_port {
+        if port < 1u64 || port > 65535u64 { return false }
+    }
+    true
+}
+
+// Lowercased scheme of an acceptable URL, or none.
+pub fn url_scheme(s: str) -> Option<str> {
+    if !validate_url(s) { return .None }
+    let sep: u64 = 0
+    let found: bool = false
+    for i in 0..s.len() {
+        if !found && i + 3 <= s.len() && s.byte(i) == 58u8 && s.byte(i + 1) == 47u8 && s.byte(i + 2) == 47u8 {
+            sep = i
+            found = true
+        }
+    }
+    if !found { return .None }
+    let out: str = ""
+    for i in 0..sep {
+        let lc = to_lower(s.byte(i))
+        if lc < 128u8 { std.text.push_byte(mut out, lc) }
+    }
+    .Some(out)
+}
+
+// ---------------------------------------------------------------- slugify
+
+// ASCII lowercase; runs of non-alphanumeric bytes become one '-', trimmed.
+pub fn slugify(s: str) -> str {
+    let out: str = ""
+    let pending: bool = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 128u8 && is_alnum(b) {
+            if pending && out.len() > 0 { out.push("-") }
+            pending = false
+            let lc = to_lower(b)
+            if lc < 128u8 { std.text.push_byte(mut out, lc) }
+        } else {
+            pending = true
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- username
+
+pub fn valid_username(s: str, rules: UsernameRules) -> bool {
+    let n = s.len()
+    if n < rules.min_len || n > rules.max_len || n == 0 { return false }
+    if rules.require_letter_start && !is_alpha(s.byte(0)) { return false }
+    let prev_punct: bool = false
+    for i in 0..n {
+        let b = s.byte(i)
+        let punct = (b == 46u8 && rules.allow_dot) || (b == 95u8 && rules.allow_underscore) || (b == 45u8 && rules.allow_hyphen)
+        if is_alnum(b) {
+            prev_punct = false
+        } else if punct {
+            if prev_punct || i == n - 1 { return false }
+            prev_punct = true
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+// ---------------------------------------------------------------- password
+
+const COMMON_PASSWORDS: str = "password\n123456\n12345678\nqwerty\n123456789\n12345\n1234\n111111\n1234567\ndragon\n123123\nbaseball\nabc123\nfootball\nmonkey\nletmein\n696969\nshadow\nmaster\n666666\nqwertyuiop\n123321\nmustang\n1234567890\nmichael\n654321\npussy\nsuperman\n1qaz2wsx\n7777777\nfuckyou\n121212\n000000\nqazwsx\n123qwe\nkiller\ntrustno1\njordan\njennifer\nzxcvbnm\nasdfgh\nhunter\nbuster\nsoccer\nharley\nbatman\nandrew\ntigger\nsunshine\niloveyou\nfuckme\n2000\ncharlie\nrobert\nthomas\nhockey\nranger\ndaniel\nstarwars\nklaster\n112233\ngeorge\nasshole\ncomputer\nmichelle\njessica\npepper\n1111\nzxcvbn\n555555\n11111111\n131313\nfreedom\n777777\npass\nfuck\nmaggie\n159753\naaaaaa\nginger\nprincess\njoshua\ncheese\namanda\nsummer\nlove\nashley\n6969\nnicole\nchelsea\nbiteme\nmatthew\naccess\nyankees\n987654321\ndallas\naustin\nthunder\ntaylor\nmatrix\nmobilemail\nmom\nmonitor\nmonitoring\nmontana\nmoon\nmoscow\nqwerty123\nwelcome\nadmin\nlogin\npassw0rd\npassword1\nabc12345\niloveyou1\nsolo\nqwerty1\n"
+
+pub fn is_common_password(pw: str) -> bool {
+    let low = std.text.ascii_lower_str(pw)
+    for line in COMMON_PASSWORDS.lines() {
+        if line == low { return true }
+    }
+    false
+}
+
+// 0..4: 0 too short or common; 1-3 length tiers, +1 for 3+ char classes,
+// +1 more for all 4 classes at 12+ bytes. Clamped at 4.
+pub fn password_score(pw: str) -> u64 {
+    let n = pw.len()
+    if n == 0 { return 0 }
+    if is_common_password(pw) { return 0 }
+    let has_lower: bool = false
+    let has_upper: bool = false
+    let has_digit: bool = false
+    let has_other: bool = false
+    for i in 0..n {
+        let b = pw.byte(i)
+        if is_lower(b) { has_lower = true }
+        else if is_upper(b) { has_upper = true }
+        else if is_digit(b) { has_digit = true }
+        else { has_other = true }
+    }
+    let classes: u64 = (if has_lower { 1u64 } else { 0u64 }) + (if has_upper { 1u64 } else { 0u64 }) + (if has_digit { 1u64 } else { 0u64 }) + (if has_other { 1u64 } else { 0u64 })
+    if classes == 0 { return 0 }
+    if n < 8 { return 0 }
+    let base: u64 = if n >= 16 { 3u64 } else if n >= 12 { 2u64 } else { 1u64 }
+    let bonus: u64 = 0
+    if classes >= 3 { bonus += 1 }
+    if classes >= 4 && n >= 12 { bonus += 1 }
+    let score = base + bonus
+    if score > 4u64 { 4u64 } else { score }
+}
+
+// ---------------------------------------------------------------- cards
+
+// Digits only; drops spaces and hyphens. Returns "" on other characters.
+pub fn normalize_digits(s: str) -> str {
+    let out: str = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_digit(b) {
+            if b < 128u8 { std.text.push_byte(mut out, b) }
+        } else if b == 32u8 || b == 45u8 {
+            continue
+        } else {
+            return ""
+        }
+    }
+    out
+}
+
+pub fn luhn_valid(s: str) -> bool {
+    let digits = normalize_digits(s)
+    let n = digits.len()
+    if n < 12 || n > 19 { return false }
+    let sum: u64 = 0
+    for i in 0..n {
+        let d = (digits.byte(n - 1 - i) - 48u8).to_u64()
+        let v: u64 = if i % 2 == 1u64 {
+            if d * 2u64 > 9u64 { d * 2u64 - 9u64 } else { d * 2u64 }
+        } else {
+            d
+        }
+        sum += v
+    }
+    sum % 10u64 == 0u64
+}
+
+priv fn prefix_value(d: str, count: u64) -> u64 {
+    let v: u64 = 0
+    for i in 0..count {
+        v = v * 10u64 + (d.byte(i) - 48u8).to_u64()
+    }
+    v
+}
+
+pub fn card_type(s: str) -> CardType {
+    let d = normalize_digits(s)
+    let n = d.len()
+    if n == 0 { return CardType.Unknown }
+    if n == 15 && (d.starts_with("34") || d.starts_with("37")) { return CardType.Amex }
+    if n == 16 {
+        let two = prefix_value(d, 2)
+        let four = prefix_value(d, 4)
+        if (two >= 51u64 && two <= 55u64) || (four >= 2221u64 && four <= 2720u64) {
+            return CardType.Mastercard
+        }
+    }
+    if d.starts_with("4") && (n == 13 || n == 16 || n == 19) { return CardType.Visa }
+    if n == 16 || n == 19 {
+        let three = prefix_value(d, 3)
+        if d.starts_with("6011") || d.starts_with("65") || (three >= 644u64 && three <= 649u64) {
+            return CardType.Discover
+        }
+    }
+    CardType.Unknown
+}
+
+pub fn card_type_name(t: CardType) -> str {
+    match t {
+        CardType.Visa => "visa",
+        CardType.Mastercard => "mastercard",
+        CardType.Amex => "amex",
+        CardType.Discover => "discover",
+        CardType.Unknown => "unknown",
+    }
+}

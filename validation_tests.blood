@@ -1,0 +1,193 @@
+namespace blood_validation
+
+// Vectors cross-computed with an independent Python implementation.
+
+test "email vectors" {
+    assert is_valid_email("a@b.co") == true
+    assert is_valid_email("user@example.com") == true
+    assert is_valid_email("first.last+tag@sub.example.org") == true
+    assert is_valid_email("user_name%x@ex-ample.io") == true
+    assert is_valid_email("A@B.CO") == true
+    assert is_valid_email("user@localhost") == false
+    assert is_valid_email("a@b") == false
+    assert is_valid_email("plainaddress") == false
+    assert is_valid_email("@example.com") == false
+    assert is_valid_email("user@") == false
+    assert is_valid_email("a..b@example.com") == false
+    assert is_valid_email(".a@example.com") == false
+    assert is_valid_email("a.@example.com") == false
+    assert is_valid_email("\"quoted\"@example.com") == false
+    assert is_valid_email("user name@example.com") == false
+    assert is_valid_email("user@@example.com") == false
+    assert is_valid_email("user@exa..mple.com") == false
+    assert is_valid_email("user@-example.com") == false
+    assert is_valid_email("user@example-.com") == false
+    assert is_valid_email("user@example.c") == false
+    assert is_valid_email("user@example.c0m") == false
+    assert is_valid_email("user@exam_ple.com") == false
+    assert is_valid_email("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com") == false
+    assert is_valid_email("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com") == true
+    assert is_valid_email("user@sub.domain.example.com") == true
+    assert is_valid_email("user@[127.0.0.1]") == false
+    assert is_valid_email("user@example.123") == false
+}
+
+test "url vectors" {
+    assert validate_url("http://example.com") == true
+    assert validate_url("https://example.com/path?q=1#frag") == true
+    assert validate_url("ftp://files.example.org/pub/file.txt") == true
+    assert validate_url("HTTP://EXAMPLE.COM") == true
+    assert validate_url("https://sub.example.co.uk:8443/a/b") == true
+    assert validate_url("http://localhost:8080") == true
+    assert validate_url("http://127.0.0.1") == true
+    assert validate_url("http://[::1]:8080/x") == true
+    assert validate_url("example.com") == false
+    assert validate_url("mailto:a@b.com") == false
+    assert validate_url("javascript:alert(1)") == false
+    assert validate_url("http://") == false
+    assert validate_url("http://example.com:99999") == false
+    assert validate_url("http://example.com:0") == false
+    assert validate_url("http://exa mple.com") == false
+    assert validate_url("http://example.com/a b") == false
+    assert validate_url("ftp://") == false
+    assert validate_url("https://-bad.com") == false
+    assert validate_url("https://bad-.com") == false
+    assert validate_url("https://exa..mple.com") == false
+    assert validate_url("https://example.com:abc") == false
+    assert validate_url("http://user@example.com") == false
+    assert validate_url("gopher://example.com") == false
+    assert validate_url("https://example.com/a?x=1&y=2") == true
+}
+
+test "url scheme" {
+    assert (url_scheme("HTTPS://example.com") ?? "") == "https"
+    assert (url_scheme("ftp://example.com") ?? "") == "ftp"
+    assert (url_scheme("http://example.com") ?? "") == "http"
+    assert url_scheme("gopher://example.com").is_none()
+}
+
+test "slug vectors" {
+    assert slugify("Hello, World!") == "hello-world"
+    assert slugify("  Multiple   Spaces  ") == "multiple-spaces"
+    assert slugify("foo_bar.baz") == "foo-bar-baz"
+    assert slugify("ALREADY-SLUGGED") == "already-slugged"
+    assert slugify("Café au lait") == "caf-au-lait"
+    assert slugify("--a--b--") == "a-b"
+    assert slugify("") == ""
+    assert slugify("!!!") == ""
+    assert slugify("Blood 0.0.27 packages") == "blood-0-0-27-packages"
+}
+
+test "luhn vectors" {
+    assert luhn_valid("4532015112830366") == true
+    assert luhn_valid("5555555555554444") == true
+    assert luhn_valid("378282246310005") == true
+    assert luhn_valid("6011111111111117") == true
+    assert luhn_valid("4111 1111 1111 1111") == true
+    assert luhn_valid("4532015112830367") == false
+    assert luhn_valid("5555555555554443") == false
+    assert luhn_valid("378282246310006") == false
+    assert luhn_valid("4111111111111112") == false
+    assert luhn_valid("1234567812345670") == true
+    assert luhn_valid("1234567812345678") == false
+    assert luhn_valid("4111-1111-1111-1111") == true
+    assert luhn_valid("4111-1111-1111-111A") == false
+    assert luhn_valid("41111111111") == false
+    assert luhn_valid("0000000000000000000000") == false
+}
+
+test "card type vectors" {
+    assert card_type_name(card_type("4532015112830366")) == "visa"
+    assert card_type("4532015112830366") == CardType.Visa
+    assert card_type_name(card_type("4111111111111111")) == "visa"
+    assert card_type("4111111111111111") == CardType.Visa
+    assert card_type_name(card_type("4222222222222")) == "visa"
+    assert card_type("4222222222222") == CardType.Visa
+    assert card_type_name(card_type("5555555555554444")) == "mastercard"
+    assert card_type("5555555555554444") == CardType.Mastercard
+    assert card_type_name(card_type("5105105105105100")) == "mastercard"
+    assert card_type("5105105105105100") == CardType.Mastercard
+    assert card_type_name(card_type("2221000000000009")) == "mastercard"
+    assert card_type("2221000000000009") == CardType.Mastercard
+    assert card_type_name(card_type("2720990000000006")) == "mastercard"
+    assert card_type("2720990000000006") == CardType.Mastercard
+    assert card_type_name(card_type("378282246310005")) == "amex"
+    assert card_type("378282246310005") == CardType.Amex
+    assert card_type_name(card_type("371449635398431")) == "amex"
+    assert card_type("371449635398431") == CardType.Amex
+    assert card_type_name(card_type("6011111111111117")) == "discover"
+    assert card_type("6011111111111117") == CardType.Discover
+    assert card_type_name(card_type("6011000990139424")) == "discover"
+    assert card_type("6011000990139424") == CardType.Discover
+    assert card_type_name(card_type("6445644564456445")) == "discover"
+    assert card_type("6445644564456445") == CardType.Discover
+    assert card_type_name(card_type("6500000000000002")) == "discover"
+    assert card_type("6500000000000002") == CardType.Discover
+    assert card_type_name(card_type("3530111333300000")) == "unknown"
+    assert card_type("3530111333300000") == CardType.Unknown
+    assert card_type_name(card_type("1234567890123456")) == "unknown"
+    assert card_type("1234567890123456") == CardType.Unknown
+    assert card_type_name(card_type("4111111111111111112")) == "visa"
+    assert card_type("4111111111111111112") == CardType.Visa
+    assert card_type_name(card_type("")) == "unknown"
+    assert card_type("") == CardType.Unknown
+    assert card_type_name(card_type("4111 1111 1111 1111")) == "visa"
+    assert card_type("4111 1111 1111 1111") == CardType.Visa
+}
+
+test "username rules" {
+    let d = UsernameRules.new()
+    assert valid_username("alice", d)
+    assert valid_username("alice_99", d)
+    assert valid_username("alice.smith", d)
+    assert valid_username("alice-smith", d)
+    assert !valid_username("al", d)
+    assert !valid_username("9alice", d)
+    assert !valid_username("alice.", d)
+    assert !valid_username("alice..smith", d)
+    assert !valid_username("alice smith", d)
+    assert !valid_username("alice!", d)
+    assert !valid_username("", d)
+    let long = "abcdefghijklmnopqrstuvwxyzabcdefg"
+    assert !valid_username(long, d)
+    let strict = UsernameRules { min_len: 4, max_len: 12, allow_dot: false, allow_underscore: false, allow_hyphen: false, require_letter_start: true }
+    assert valid_username("alice99", strict)
+    assert !valid_username("alice_99", strict)
+    assert !valid_username("alice.smith", strict)
+    assert !valid_username("abc", strict)
+    assert !valid_username("abcdefghijklm", strict)
+    let loose = UsernameRules { min_len: 2, max_len: 8, allow_dot: true, allow_underscore: true, allow_hyphen: true, require_letter_start: false }
+    assert valid_username("9a", loose)
+    assert valid_username("a-b", loose)
+    assert !valid_username("a", loose)
+}
+
+test "password scores" {
+    assert password_score("") == 0
+    assert password_score("abc") == 0
+    assert password_score("aaaaaaa") == 0
+    assert password_score("password") == 0
+    assert password_score("PASSWORD") == 0
+    assert password_score("12345678") == 0
+    assert password_score("iloveyou") == 0
+    assert password_score("qwerty123") == 0
+    assert password_score("98765432") == 1
+    assert password_score("Tr0ub4dor") == 2
+    assert password_score("Xy9!abcd") == 2
+    assert password_score("Qwerty123!") == 2
+    assert password_score("P@ssw0rd!") == 2
+    assert password_score("correcthorsebatterystaple") == 3
+    assert password_score("correct horse battery staple!") == 3
+    assert password_score("Abcdefghijklmnop") == 3
+    assert password_score("Xy9!abcdefgh") == 4
+    assert password_score("aB3$$xY7#qW9!z") == 4
+    assert is_common_password("Password")
+    assert is_common_password("letmein")
+    assert !is_common_password("letmein2")
+}
+
+test "normalize digits" {
+    assert normalize_digits("4111 1111-1111 1111") == "4111111111111111"
+    assert normalize_digits("4111A") == ""
+    assert normalize_digits("") == ""
+}
